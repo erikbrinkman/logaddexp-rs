@@ -25,7 +25,7 @@
 #![forbid(unsafe_code)]
 #![warn(clippy::pedantic, missing_docs)]
 
-use num_traits::{Float, FloatConst, One, Zero};
+use num_traits::{Float, FloatConst, One};
 
 /// A trait for computing `ln_add_exp`
 pub trait LogAddExp<Rhs = Self> {
@@ -110,20 +110,21 @@ where
 
     fn ln_sum_exp(self) -> Self::Output {
         let mut max = Self::Output::neg_infinity();
-        let mut sum = Self::Output::zero();
+        // the scaled sum less the one from the max itself, so small terms aren't rounded away
+        let mut rest = -Self::Output::one();
         for val in self {
             if val > max {
                 // rescale the previous accumulation onto the new, larger max
-                sum = sum * (max - val).exp() + Self::Output::one();
+                rest = (rest + Self::Output::one()) * (max - val).exp();
                 max = val;
             } else if val == max {
                 // `val - max` would be `NaN` when both are `-inf`; add `exp(0) = 1`
-                sum = sum + Self::Output::one();
+                rest = rest + Self::Output::one();
             } else {
-                sum = sum + (val - max).exp();
+                rest = rest + (val - max).exp();
             }
         }
-        sum.ln() + max
+        rest.ln_1p() + max
     }
 }
 
@@ -231,6 +232,14 @@ mod tests {
         let ascending = [-5.0_f64, 0.0, 2.0, 7.5].into_iter().ln_sum_exp();
         let descending = [7.5_f64, 2.0, 0.0, -5.0].into_iter().ln_sum_exp();
         assert_close!(ascending, descending);
+    }
+
+    #[test]
+    fn test_ln_sum_exp_keeps_small_terms() {
+        for values in [[0.0_f64, -40.0], [-40.0, 0.0]] {
+            let actual = values.into_iter().ln_sum_exp();
+            assert_close!(actual, (-40_f64).exp(), rtol = 1e-12, atol = 0.0);
+        }
     }
 
     #[test]
